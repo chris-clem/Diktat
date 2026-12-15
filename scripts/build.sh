@@ -10,6 +10,8 @@ if [[ -n "${DIKTAT_BUNDLE_ID:-}" ]]; then
     plutil -replace CFBundleIdentifier -string "$DIKTAT_BUNDLE_ID" "$app/Contents/Info.plist"
 fi
 cp "$bin/Dictation" "$app/Contents/MacOS/"
+# Remove debug records containing absolute paths before signing the bundle.
+xcrun strip -S "$app/Contents/MacOS/Dictation"
 swift scripts/icon.swift .build/Diktat.iconset
 iconutil -c icns .build/Diktat.iconset -o "$app/Contents/Resources/Diktat.icns"
 codesign --force --sign "${SIGN_IDENTITY:--}" "$app"

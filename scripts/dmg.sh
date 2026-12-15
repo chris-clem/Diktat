@@ -17,6 +17,11 @@ if [[ "$(lipo -archs "$app/Contents/MacOS/Dictation")" != arm64 ]]; then
     exit 1
 fi
 
+if LC_ALL=C grep -aq '/Users/' "$app/Contents/MacOS/Dictation"; then
+    echo "The executable still contains a local user path." >&2
+    exit 1
+fi
+
 work=$(mktemp -d .build/dmg.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 name="Diktat-$version-arm64.dmg"

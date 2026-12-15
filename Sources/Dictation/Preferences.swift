@@ -60,7 +60,7 @@ struct Preferences: View {
             }
             Section {
                 Toggle("Meeting reminders", isOn: $app.detectMeetings)
-                Toggle("Launch at login", isOn: Binding(get: { app.login }, set: app.setLogin))
+                Toggle("Launch at login", isOn: Binding(get: { app.login }, set: { app.setLogin($0) }))
             } footer: {
                 Text("Diktat can suggest recording when a meeting app uses your microphone.")
             }
