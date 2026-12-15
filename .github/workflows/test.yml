@@ -1,5 +1,17 @@
 name: macOS
-on: [push, pull_request]
+on:
+  push:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'assets/history.png'
+      - 'assets/settings.png'
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'assets/history.png'
+      - 'assets/settings.png'
 permissions:
   contents: read
 jobs:

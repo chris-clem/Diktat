@@ -121,7 +121,7 @@ See [Security](SECURITY.md) for key removal and private reporting.
 
 ## Development
 
-`scripts/check.sh` validates the bundle metadata and build script, runs strict formatting checks with `xcrun swift-format` and runs the tests. CI runs the same checks, builds the release app and verifies the disk image. To package a clean Apple Silicon build locally, run `scripts/dmg.sh` after `scripts/build.sh` with the default bundle identifier. The DMG and SHA-256 file appear in `.build/`.
+`scripts/check.sh` validates the bundle metadata and build script, runs strict formatting checks with `xcrun swift-format` and runs the tests. CI runs the same checks, builds the release app and verifies the disk image. Branch pushes and pull requests skip macOS CI when all changes are Markdown files, files under `docs/` or the two README screenshots. Tag pushes always run CI. To package a clean Apple Silicon build locally, run `scripts/dmg.sh` after `scripts/build.sh` with the default bundle identifier. The DMG and SHA-256 file appear in `.build/`.
 
 For a manual smoke test, dictate into TextEdit with and without live preview. Switch fields during transcription, check clipboard restoration and copy the last result with history off. Enable history, restart and verify that the newest saved result is available. Try offline retry, Escape, hands-free mode and a headset. For meetings, test pause and resume in a consented two-person call and verify both tracks in the exported Markdown.
 
