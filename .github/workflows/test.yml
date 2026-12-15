@@ -1,0 +1,12 @@
+name: macOS
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v6
+      - run: scripts/check.sh
+      - run: scripts/build.sh
+      - run: scripts/dmg.sh

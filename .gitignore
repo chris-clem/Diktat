@@ -1,0 +1,13 @@
+.build/
+.swiftpm/
+.DS_Store
+.env
+.env.*
+*.p12
+*.p8
+*.key
+*.mobileprovision
+*.m4a
+*.wav
+*.app/
+*.dmg

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+	</array>
+	<key>CFBundleDisplayName</key>
+	<string>Diktat</string>
+	<key>CFBundleExecutable</key>
+	<string>Dictation</string>
+	<key>CFBundleIconFile</key>
+	<string>Diktat.icns</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.chris-clem.Diktat</string>
+	<key>CFBundleName</key>
+	<string>Diktat</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.5.1</string>
+	<key>CFBundleVersion</key>
+	<string>11</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Diktat captures audio from the selected app and sends it to OpenAI for meeting transcription.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Diktat sends your microphone audio to OpenAI to transcribe dictations and meetings.</string>
+</dict>
+</plist>
