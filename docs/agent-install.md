@@ -2,6 +2,8 @@
 
 Use the published DMG. No Xcode, GitHub login or source checkout is required. This is a **fresh install** on an Apple Silicon Mac with macOS 14 or newer. Meetings require 14.2 or newer.
 
+Before installing, tell the user that transcription requires an [OpenAI API key and API funding](https://github.com/chris-clem/Diktat#openai-api-key-and-credits). ChatGPT Plus does not include API credits. Installation itself is free. Leave billing and key creation to the user.
+
 If Diktat is already installed in Applications or the user's Applications folder, stop. Check its version and bundle ID before proposing an update. Replacing a custom build with a different bundle ID changes which settings, Keychain item and history folder the app uses. Never quit an active dictation or meeting.
 
 ## Copy and verify

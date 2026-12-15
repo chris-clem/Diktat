@@ -6,7 +6,11 @@ Hold **Right Option (⌥)** to dictate into the active Mac app. Release the key 
 
 The optional meeting recorder (beta) captures audio from your microphone and a selected app, then exports a timestamped Markdown transcript. The interface is in English. Transcription is configured for English and German.
 
-**Before you start** — Diktat requires macOS 14 or later (14.2 for meetings), an internet connection and your own [OpenAI API key](#openai-api-key-and-credits). Audio and custom vocabulary go directly to OpenAI. [API usage can incur charges](https://openai.com/api/pricing/), including for retries and both meeting tracks. See [Data and costs](#data-and-costs) before recording sensitive material.
+**Before you start** — Diktat requires macOS 14 or later (14.2 for meetings), an internet connection and your own [OpenAI API key](#openai-api-key-and-credits).
+
+**ChatGPT Plus does not include API credits.** You can keep Plus and [fund API usage separately](https://platform.openai.com/account/billing/overview). No ChatGPT upgrade is required. [Check which plans include credits](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions).
+
+Audio and custom vocabulary go directly to OpenAI. [API usage can incur charges](https://openai.com/api/pricing/), including for retries and both meeting tracks. See [Data and costs](#data-and-costs) before recording sensitive material.
 
 <p>
   <img src="assets/settings.png" alt="Dictation settings with microphone selection and minimal mode" width="46%">
