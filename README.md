@@ -1,12 +1,12 @@
 # Diktat
 
-[Download Diktat 1.5.1 for Apple Silicon](https://github.com/chris-clem/Diktat/releases/download/v1.5.1/Diktat-1.5.1-arm64.dmg) · [Installation](#install) · [Release notes and checksums](https://github.com/chris-clem/Diktat/releases)
+[Download Diktat 1.5.1 for Apple Silicon](https://github.com/chris-clem/Diktat/releases/download/v1.5.1/Diktat-1.5.1-arm64.dmg) · [SHA-256](https://github.com/chris-clem/Diktat/releases/download/v1.5.1/Diktat-1.5.1-arm64.dmg.sha256) · [Agent install](docs/agent-install.md) · [Release notes and checksums](https://github.com/chris-clem/Diktat/releases)
 
 Hold **Right Option (⌥)** to dictate into the active Mac app. Release the key to paste. If the text lands in the wrong field, choose **Copy Last Dictation** from the menu bar and paste it where you want it.
 
 The optional meeting recorder (beta) captures audio from your microphone and a selected app, then exports a timestamped Markdown transcript. The interface is in English. Transcription is configured for English and German.
 
-**Before you start** — Diktat requires macOS 14 or later (14.2 for meetings), an internet connection and your own OpenAI API key. Audio and custom vocabulary go directly to OpenAI. [API usage can incur charges](https://openai.com/api/pricing/), including for retries and both meeting tracks. See [Data and costs](#data-and-costs) before recording sensitive material.
+**Before you start** — Diktat requires macOS 14 or later (14.2 for meetings), an internet connection and your own [OpenAI API key](#openai-api-key-and-credits). Audio and custom vocabulary go directly to OpenAI. [API usage can incur charges](https://openai.com/api/pricing/), including for retries and both meeting tracks. See [Data and costs](#data-and-costs) before recording sensitive material.
 
 <p>
   <img src="assets/settings.png" alt="Dictation settings with microphone selection and minimal mode" width="46%">
@@ -15,16 +15,33 @@ The optional meeting recorder (beta) captures audio from your microphone and a s
 
 ## Install
 
-1. Download the DMG above on an Apple Silicon Mac. Open it and drag **Diktat** onto **Applications**. Eject the disk image.
-2. Open **Diktat** from Applications. This build is ad-hoc signed and **not notarized by Apple**. If macOS cannot verify the developer, first check that you downloaded it from this repository. Only if you trust the app, go to **System Settings → Privacy & Security → Open Anyway** and confirm. See [Apple’s instructions](https://support.apple.com/en-us/102445). If macOS reports malware or a damaged file, stop.
-3. Follow [First launch](#first-launch) below. Updates are manual. Quit Diktat before replacing it.
+**Using a coding agent?** Give it this prompt:
 
-To check the download, save the DMG and its `.sha256` file from the same release in Downloads and run:
+> Install Diktat using https://github.com/chris-clem/Diktat/blob/main/docs/agent-install.md. Verify the download before opening it. Stop if Diktat is already installed. Leave permissions and API key entry to me.
+
+**Installing manually?** Save the DMG and its SHA-256 file linked above in Downloads. Before opening the DMG, run:
 
 ```sh
 cd ~/Downloads
 shasum -a 256 -c Diktat-1.5.1-arm64.dmg.sha256
 ```
+
+1. Continue only if the result is `Diktat-1.5.1-arm64.dmg: OK`. Open the DMG and drag **Diktat** onto **Applications**. Eject the disk image.
+2. Open **Diktat** from Applications. This build is ad-hoc signed and **not notarized by Apple**. If macOS cannot verify the developer, first check that you downloaded it from this repository. Only if you trust the app, go to **System Settings → Privacy & Security → Open Anyway** and confirm. See [Apple’s instructions](https://support.apple.com/en-us/102445). If macOS reports malware or a damaged file, stop.
+3. Follow [First launch](#first-launch) below. Updates are manual. Quit Diktat before replacing it.
+
+## OpenAI API key and credits
+
+Diktat uses the OpenAI API. You can use it without a ChatGPT subscription. **A ChatGPT login alone does not activate API credits.**
+
+- **Free, Go and Plus** do not include this API credit benefit. Check [API billing](https://platform.openai.com/account/billing/overview) and add funding if your organization has no available balance.
+- **Eligible Pro and Business plans** can claim credits after seven days on a paid plan. For example, the $200 Pro tier includes $200 per full monthly cycle. In ChatGPT, open **Settings → Billing** (workspace billing for Business) and claim the benefit. The owner must use the same email for both accounts and link an API organization they own. Business credits are shared. [Eligibility and plan amounts](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)
+
+Check [Credit grants](https://platform.openai.com/settings/organization/billing/credit-grants) in the linked organization. The first grant is prorated. Credits renew automatically while eligible and expire at the end of the billing cycle. Paid credits can be used once the grant runs out.
+
+1. Open [OpenAI API keys](https://platform.openai.com/api-keys). Select the funded organization and project. For a team, ask the owner for access to that API project.
+2. Click **Create new secret key**, name it **Diktat** and copy it while it is visible. [OpenAI only shows the full key once](https://help.openai.com/en/articles/4936850-where-do-i-find-my-openai-api-key).
+3. Paste it directly into **Diktat → Settings → OpenAI** and click **Save**. Diktat stores it in macOS Keychain. Keep it out of chats, screenshots, shell commands and issue reports.
 
 ## Build from source
 
@@ -48,7 +65,7 @@ Quit any running copy of Diktat. In Finder, drag the highlighted app to **Applic
 ## First launch
 
 1. Look for the microphone in the menu bar.
-2. Open **Settings → OpenAI**, enter your API key and click **Save**. Diktat stores the key in macOS Keychain.
+2. Follow [OpenAI API key and credits](#openai-api-key-and-credits) to set up transcription.
 3. Grant **Microphone** access for recording and **Accessibility** for pasting. If the **Global shortcuts** row still shows **Allow…**, allow Diktat under **Input Monitoring**. Click **Check Again** or restart Diktat if prompted.
 4. Disable conflicting Right Option shortcuts in other apps. Try a short sentence in TextEdit.
 
