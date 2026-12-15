@@ -19,6 +19,13 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v6
+      - name: Select a stable Xcode for Swift 6.3 packages
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -E '/Xcode_[0-9.]+\.app$' | sort -V | tail -1)
+          sudo xcode-select --switch "$xcode/Contents/Developer"
+          xcodebuild -version
+          swift --version
       - run: scripts/check.sh
+      - run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       - run: scripts/build.sh
       - run: scripts/dmg.sh

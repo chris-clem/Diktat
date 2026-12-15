@@ -2,7 +2,7 @@
 
 Use the published DMG. No Xcode, GitHub login or source checkout is required. This is a **fresh install** on an Apple Silicon Mac with macOS 14 or newer. Meetings require 14.2 or newer.
 
-Before installing, tell the user that transcription requires an [OpenAI API key and API funding](https://github.com/chris-clem/Diktat#openai-api-key-and-credits). ChatGPT Plus does not include API credits. Installation itself is free. Leave billing and key creation to the user.
+Explain both options before setup. Nano works offline after a one-time 567 MB download and needs no key. OpenAI is selected by default, sends audio to OpenAI and requires an [API key and API funding](https://github.com/chris-clem/Diktat#openai-api-key-and-credits). ChatGPT Plus does not include API credits. Leave model selection, billing and key creation to the user.
 
 If Diktat is already installed in Applications or the user's Applications folder, stop. Check its version and bundle ID before proposing an update. Replacing a custom build with a different bundle ID changes which settings, Keychain item and history folder the app uses. Never quit an active dictation or meeting.
 
@@ -32,9 +32,9 @@ Run this block in Bash or Zsh. If /Applications is read-only for your account, t
 
   tmp=$(mktemp -d)
   mount="$tmp/volume"
-  dmg=Diktat-1.5.1-arm64.dmg
-  sha256=81aeb136985286698c2c64b1f2b930c42615643a5e3b3faf38ad6c6bc35f7d1a
-  url=https://github.com/chris-clem/Diktat/releases/download/v1.5.1
+  dmg=Diktat-1.8.0-arm64.dmg
+  sha256=cda1c4eb679b2c75976c1a5d8685ce41b3d78afdb1314a54eb5a66cc0fcfd5c4
+  url=https://github.com/chris-clem/Diktat/releases/download/v1.8.0
   trap 'rm -f "$tmp/$dmg"; rmdir "$tmp"' EXIT
   curl -fsSL "$url/$dmg" -o "$tmp/$dmg"
   (cd "$tmp" && printf '%s  %s\n' "$sha256" "$dmg" | shasum -a 256 -c -)
@@ -43,11 +43,13 @@ Run this block in Bash or Zsh. If /Applications is read-only for your account, t
 
   verify_app() {
     plist="$1/Contents/Info.plist"
-    codesign --verify --strict "$1"
+    codesign --verify --deep --strict "$1"
     [ "$(plutil -extract CFBundleIdentifier raw -o - "$plist")" = io.github.chris-clem.Diktat ]
-    [ "$(plutil -extract CFBundleShortVersionString raw -o - "$plist")" = 1.5.1 ]
+    [ "$(plutil -extract CFBundleShortVersionString raw -o - "$plist")" = 1.8.0 ]
     executable=$(plutil -extract CFBundleExecutable raw -o - "$plist")
     test -x "$1/Contents/MacOS/$executable"
+    test -x "$1/Contents/Helpers/LocalSpeech"
+    test -s "$1/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
   }
   verify_app "$mount/Diktat.app"
   (
@@ -60,7 +62,7 @@ Run this block in Bash or Zsh. If /Applications is read-only for your account, t
     test ! -e "$stage/Diktat.app"
   )
   verify_app "$app"
-  echo "Verified Diktat 1.5.1 at $app"
+  echo "Verified Diktat 1.8.0 at $app"
 )
 ```
 
@@ -68,6 +70,6 @@ If any check fails, stop and report the failed step. The checksum verifies the d
 
 ## Hand back to the user
 
-Report the installed path, version and verification result. Leave [first launch and macOS approvals](https://github.com/chris-clem/Diktat#install) to the user. Have them [set up their API key](https://github.com/chris-clem/Diktat#openai-api-key-and-credits) directly in Diktat. Never request the key in chat, read it from Keychain or put it in a command.
+Report the installed path, version and verification result. Leave [first launch and macOS approvals](https://github.com/chris-clem/Diktat#install) to the user. For local transcription, choose **Model → Nano · On-device → Download Nano** and wait for **Ready**. For OpenAI, have them [set up their API key](https://github.com/chris-clem/Diktat#openai-api-key-and-credits) directly in Diktat. Never request the key in chat, read it from Keychain or put it in a command.
 
-For an end-to-end check, the user can dictate a short, non-sensitive phrase into TextEdit and try **Copy Last Dictation**. This sends audio to OpenAI and may incur charges. Report transcription as untested until confirmed.
+For an end-to-end check, the user can dictate a short, non-sensitive phrase into TextEdit and try **Copy Last Dictation**. Only OpenAI mode sends audio to OpenAI and may incur charges. Report transcription as untested until confirmed.

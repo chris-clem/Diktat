@@ -1,6 +1,34 @@
 import AVFoundation
 import SwiftUI
 
+enum MeetingEngine {
+    case openAI(key: String, words: [String])
+    case local(folder: URL)
+
+    var mode: DictationMode {
+        switch self {
+        case .openAI: .openAI
+        case .local: .nano
+        }
+    }
+
+    var isValid: Bool {
+        switch self {
+        case .openAI(let key, _): !key.isEmpty
+        case .local: true
+        }
+    }
+
+    func transcribe(_ data: Data) async throws -> String {
+        switch self {
+        case .openAI(let key, let words):
+            try await Transcriber(format: .meeting).transcribe(audio: data, key: key, keywords: words)
+        case .local(let folder):
+            try await LocalSpeech().transcribe(data, model: folder, meeting: true)
+        }
+    }
+}
+
 struct MeetingLine: Identifiable {
     let index: Int
     let track: String
@@ -18,17 +46,19 @@ final class Meeting: ObservableObject {
     @Published private(set) var result: URL?
     @Published private(set) var unfinished: [URL] = []
     @Published private(set) var folder: URL
-    private let transcribe: @MainActor (Data, String, [String]) async throws -> String
+    private let localRoot: URL?
+    private let transcribe: @MainActor (Data, MeetingEngine) async throws -> String
 
     init(
         folder: URL = UserDefaults.standard.url(forKey: "meetingFolder")
             ?? URL.homeDirectory.appending(path: "Documents/Meetings"),
-        transcribe: @escaping @MainActor (Data, String, [String]) async throws -> String = {
-            data, key, words in
-            try await Transcriber(format: .meeting).transcribe(audio: data, key: key, keywords: words)
+        localRoot: URL? = nil,
+        transcribe: @escaping @MainActor (Data, MeetingEngine) async throws -> String = {
+            data, engine in try await engine.transcribe(data)
         }
     ) {
         self.folder = folder
+        self.localRoot = localRoot
         self.transcribe = transcribe
     }
     @Published var title = ""
@@ -38,10 +68,9 @@ final class Meeting: ObservableObject {
 
     var active: Bool { phase != .idle }
     var clock: String { String(format: "%02d:%02d", seconds / 60, seconds % 60) }
-    var store: MeetingStore { MeetingStore(folder: folder) }
+    var store: MeetingStore { MeetingStore(folder: folder, localRoot: localRoot) }
     private var directory: URL?
-    private var key = ""
-    private var words = [String]()
+    private var engine: MeetingEngine?
     private var mic: MeetingMic?
     private var tap: MeetingTap?
     private var local = MeetingAudio("local")
@@ -63,7 +92,7 @@ final class Meeting: ObservableObject {
         offset + (phase == .capturing ? ProcessInfo.processInfo.systemUptime - startTime : 0)
     }
     private var worker: Task<Void, Never>?
-    private var uploads: ArraySlice<MeetingChunk> = []
+    private var pendingChunks: ArraySlice<MeetingChunk> = []
     @Published private(set) var lines: [MeetingLine] = []
 
     func show(_ app: Controller) {
@@ -109,18 +138,17 @@ final class Meeting: ObservableObject {
     func refreshFiles() {
         guard !active else { return }
         do {
-            unfinished = FileManager.default.fileExists(atPath: folder.path) ? try store.unfinished() : []
+            unfinished = try store.unfinished()
         } catch { problem = error.localizedDescription }
     }
 
-    func start(key: String, words: [String]) {
-        guard !active, consent, let source, !source.isTerminated, !key.isEmpty else { return }
+    func start(engine: MeetingEngine) {
+        guard !active, consent, let source, !source.isTerminated, engine.isValid else { return }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             problem = "Allow microphone access in Diktat settings."
             return
         }
-        self.key = key
-        self.words = words
+        self.engine = engine
         offset = 0
         seconds = 0
         lines = []
@@ -134,14 +162,14 @@ final class Meeting: ObservableObject {
             let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
             directory = try store.create(
                 title: name.isEmpty ? "Meeting" : name,
-                source: source.localizedName ?? "Online", date: Date())
+                source: source.localizedName ?? "Online", date: Date(), mode: engine.mode)
             UserDefaults.standard.set(source.bundleIdentifier, forKey: "meetingApp")
             consent = false
             beginClock()
 
         } catch {
             detach()
-            self.key = ""
+            self.engine = nil
             local = MeetingAudio("local")
             remote = MeetingAudio("remote")
             problem = error.localizedDescription
@@ -261,7 +289,7 @@ final class Meeting: ObservableObject {
     func saveAudio(index: Int, track: String, data: Data) throws {
         guard let directory else { throw CocoaError(.fileNoSuchFile) }
         let chunk = try store.saveAudio(in: directory, index: index, track: track, data: data)
-        uploads.append(chunk)
+        pendingChunks.append(chunk)
         pump()
     }
 
@@ -301,22 +329,34 @@ final class Meeting: ObservableObject {
         } catch { problem = error.localizedDescription }
     }
 
-    func recover(_ url: URL, key: String, words: [String]) {
-        guard !active, unfinished.contains(url), !key.isEmpty else { return }
-        directory = url
-        notice = ""
-        seconds = (try? store.duration(in: url)) ?? -1
-        retry(key: key, words: words)
+    func recover(_ url: URL, engine: MeetingEngine) {
+        guard !active, unfinished.contains(url), engine.isValid else { return }
+        reload(url, engine: engine)
     }
 
-    func retry(key: String, words: [String]) {
-        guard let directory, worker == nil, !key.isEmpty else { return }
-        self.key = key
-        self.words = words
-        if phase == .failed || phase == .idle { phase = .finishing }
-        problem = ""
+    func retry(engine: MeetingEngine) {
+        guard let directory, worker == nil, engine.isValid else { return }
+        reload(directory, engine: engine)
+    }
+
+    private func reload(_ url: URL, engine: MeetingEngine) {
         do {
-            uploads = try store.pending(in: directory)[...]
+            let mode = try store.mode(in: url)
+            guard mode == engine.mode, self.engine == nil || self.engine?.mode == mode else {
+                problem = "Select \(mode.title) to finish this meeting."
+                return
+            }
+            if phase == .idle {
+                directory = url
+                lines = []
+                result = nil
+                notice = ""
+                seconds = (try? store.duration(in: url)) ?? -1
+            }
+            self.engine = engine
+            if phase == .failed || phase == .idle { phase = .finishing }
+            problem = ""
+            pendingChunks = try store.pending(in: url)[...]
             pump()
         } catch {
             problem = error.localizedDescription
@@ -324,19 +364,19 @@ final class Meeting: ObservableObject {
         }
     }
 
-    // Only one upload at a time. More audio can arrive while a request is suspended.
+    // Only one transcription at a time. More audio can arrive while a request is suspended.
     private func pump() {
-        guard let directory, problem.isEmpty, worker == nil else { return }
+        guard let directory, let engine, problem.isEmpty, worker == nil else { return }
         let store = store
         worker = Task {
             defer { worker = nil }
             do {
-                while let chunk = uploads.first {
+                while let chunk = pendingChunks.first {
                     let data = try store.audio(in: directory, chunk: chunk)
-                    let text = try await transcribe(data, key, words)
+                    let text = try await transcribe(data, engine)
                     try Task.checkCancellation()
                     try store.saveTranscript(in: directory, chunk: chunk, text: text)
-                    uploads.removeFirst()
+                    pendingChunks.removeFirst()
                     if !text.isEmpty {
                         let line = MeetingLine(index: chunk.index, track: chunk.track, text: text)
                         let position = lines.lastIndex {
@@ -345,7 +385,7 @@ final class Meeting: ObservableObject {
                         lines.insert(line, at: position.map { $0 + 1 } ?? 0)
                     }
                 }
-                uploads = []
+                pendingChunks = []
                 if phase == .finishing {
                     result = try store.export(in: directory, duration: seconds)
                     complete()
@@ -364,9 +404,9 @@ final class Meeting: ObservableObject {
 
     private func complete() {
         lines = []
-        uploads = []
+        pendingChunks = []
         directory = nil
-        key = ""
+        engine = nil
         title = ""
         notice = ""
         seconds = 0

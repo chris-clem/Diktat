@@ -20,3 +20,19 @@ import Testing
     second()
     #expect(board.string(forType: .string) == "neu")
 }
+
+@Test @MainActor func secureInputRequiresAnIdentifiedEditableField() {
+    for role in ["AXTextArea", "AXTextField"] {
+        #expect(Insertion.allowsPaste(secureInput: true, role: role, subrole: nil, editable: true))
+        #expect(!Insertion.allowsPaste(secureInput: true, role: role, subrole: nil, editable: false))
+        for secure in [true, false] {
+            #expect(
+                !Insertion.allowsPaste(
+                    secureInput: secure, role: role, subrole: "AXSecureTextField", editable: true))
+        }
+    }
+    #expect(!Insertion.allowsPaste(secureInput: true, role: nil, subrole: nil, editable: true))
+    #expect(!Insertion.allowsPaste(secureInput: true, role: "AXGroup", subrole: nil, editable: true))
+    #expect(
+        !Insertion.allowsPaste(secureInput: true, role: "AXTextField", subrole: "unknown", editable: true))
+}

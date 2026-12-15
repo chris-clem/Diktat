@@ -68,13 +68,13 @@ private func waitForExport(_ meeting: Meeting) async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = MeetingStore(folder: root)
-    let dir = try store.create(title: "Test", source: "Browser", date: Date())
+    let dir = try store.create(title: "Test", source: "Browser", date: Date(), mode: .openAI)
     let unrelated = dir.appending(path: "notes.wav")
     let audio = MeetingAudio.wav(Data([1, 0]))
     try store.saveAudio(in: dir, index: 4, track: "local", data: audio)
     var received = [UInt8]()
     weak var recorder: Meeting?
-    let meeting = Meeting(folder: root) { data, _, _ in
+    let meeting = Meeting(folder: root) { data, _ in
         let sample = data[44]
         received.append(sample)
         if sample == 1 {
@@ -94,7 +94,7 @@ private func waitForExport(_ meeting: Meeting) async throws {
     }
     recorder = meeting
     meeting.refreshFiles()
-    meeting.recover(try #require(meeting.unfinished.first), key: "fake", words: [])
+    meeting.recover(try #require(meeting.unfinished.first), engine: .openAI(key: "fake", words: []))
     try await waitForExport(meeting)
     #expect(received == [1, 2, 3])
     #expect(meeting.phase == .idle)
@@ -104,40 +104,60 @@ private func waitForExport(_ meeting: Meeting) async throws {
     #expect(text.contains("[00:00:08] Local**\n\nTurn 3"))
 }
 
-@Test @MainActor func interruptedMeetingRecoversOnlyMissingAudio() async throws {
+@Test(arguments: DictationMode.allCases)
+@MainActor func interruptedMeetingRecoversOnlyMissingAudio(mode: DictationMode) async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     var received = [UInt8]()
-    let meeting = Meeting(folder: root) { data, _, _ in
+    let folder = root.appending(path: "exports")
+    let localRoot = root.appending(path: "private")
+    let cloud = MeetingEngine.openAI(key: "fake", words: [])
+    let local = MeetingEngine.local(folder: root)
+    let engine = mode.usesCloud ? cloud : local
+    let wrong = mode.usesCloud ? local : cloud
+    let meeting = Meeting(folder: folder, localRoot: localRoot) { data, selected in
+        #expect(selected.mode == mode)
         let sample = data[44]
         received.append(sample)
         if (2...3).contains(received.count) { throw URLError(.notConnectedToInternet) }
         return sample == 1 ? "Presentation" : "Reply"
     }
-    let dir = try meeting.store.create(title: "Test", source: "Browser", date: Date())
+    let dir = try meeting.store.create(title: "Test", source: "Browser", date: Date(), mode: mode)
     for (time, track, value) in [(0, "local", UInt8(1)), (10, "remote", UInt8(2))] {
         try meeting.store.saveAudio(
             in: dir, index: time, track: track,
             data: MeetingAudio.wav(Data(repeating: value, count: 48000)))
     }
     meeting.refreshFiles()
-    meeting.recover(try #require(meeting.unfinished.first), key: "fake", words: [])
+    let url = try #require(meeting.unfinished.first)
+    meeting.recover(url, engine: wrong)
+    #expect(meeting.phase == .idle)
+    #expect(!meeting.problem.isEmpty)
+    #expect(received.isEmpty)
+    meeting.recover(url, engine: engine)
     try await waitForExport(meeting)
     try #require(meeting.phase == .failed)
     #expect(meeting.lines.map(\.text) == ["Presentation"])
     #expect(meeting.lines.first?.track == "local")
     #expect(try meeting.store.pending(in: dir).count == 1)
-    meeting.retry(key: "fake", words: [])
+    meeting.retry(engine: wrong)
+    #expect(meeting.phase == .failed)
+    #expect(received == [1, 2])
+    if !mode.usesCloud {
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
+    meeting.retry(engine: engine)
     try await waitForExport(meeting)
     try #require(meeting.phase == .failed)
     #expect(try meeting.store.pending(in: dir).map(\.track) == ["remote"])
     #expect(meeting.lines.map(\.text) == ["Presentation"])
-    meeting.retry(key: "fake", words: [])
+    meeting.retry(engine: engine)
     try await waitForExport(meeting)
     #expect(meeting.phase == .idle)
     #expect(meeting.lines.isEmpty)
     #expect(received == [1, 2, 2, 2])
     let output = try #require(meeting.result)
+    #expect(output.deletingLastPathComponent().path == folder.path)
     let markdown = try String(contentsOf: output, encoding: .utf8)
     #expect(markdown.contains("Local**\n\nPresentation"))
     #expect(markdown.contains("Online**\n\nReply"))

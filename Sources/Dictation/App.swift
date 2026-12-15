@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import ServiceManagement
 import SwiftUI
 
@@ -16,12 +17,12 @@ struct Diktat: App {
                 Button("Retry Transcription") { app.retry() }
                 Button("Discard Recording") { app.cancel() }
             }
-            HistoryMenu(history: app.history) { app.showSettings(.history) }
+            HistoryMenu(history: app.history) { app.showSettings() }
             Divider()
             MeetingMenu(meeting: app.meeting, app: app)
             Divider()
             if !app.error.isEmpty { Button("View Error…") { app.showSettings() } }
-            Button("Settings…") { app.showSettings() }.keyboardShortcut(",")
+            Button("Settings…") { app.showSettings(app.tab) }.keyboardShortcut(",")
             Button("Quit Diktat") { NSApp.terminate(nil) }.keyboardShortcut("q")
         } label: {
             MeetingLabel(meeting: app.meeting, symbol: app.symbol)
@@ -31,8 +32,8 @@ struct Diktat: App {
 
 @MainActor
 final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
-    enum Tab { case settings, meetings, history }
-    @Published var tab: Tab = .settings
+    enum Tab { case dictation, meetings }
+    @Published var tab: Tab = .dictation
     private let detector = MeetingDetection()
     private let suggestion = MeetingSuggestion()
     @Published var detectMeetings = UserDefaults.standard.object(forKey: "detectMeetings") as? Bool ?? true {
@@ -48,7 +49,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         guard detectMeetings else { return }
         detector.start { [weak self] candidate in
             guard let self, !self.meeting.active, !self.recording, !self.busy,
-                self.hasKey, self.microphone, !candidate.isTerminated
+                self.ready, self.microphone, !candidate.isTerminated
             else { return }
             self.suggestion.show(candidate.localizedName ?? "Browser") { [weak self] in
                 guard let self, !candidate.isTerminated, !self.meeting.active else { return }
@@ -56,6 +57,22 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 self.showSettings(.meetings)
             }
         }
+    }
+
+    @Published private(set) var mode =
+        DictationMode(rawValue: UserDefaults.standard.string(forKey: "dictationMode") ?? "openAI") ?? .nano
+    let nano = LocalModel()
+    var ready: Bool { mode.usesCloud ? hasKey : nano.ready }
+    var modeLocked: Bool { recording || busy || pending != nil || meeting.active }
+
+    func selectMode(_ value: DictationMode) {
+        guard !modeLocked, mode != value else { return }
+        meeting.consent = false
+        mode = value
+        UserDefaults.standard.set(value.rawValue, forKey: "dictationMode")
+        error = ""
+        if value.usesCloud { loadKey() }
+        configureDetection()
     }
 
     @Published var recording = false
@@ -93,17 +110,31 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         return error.isEmpty ? "mic" : "exclamationmark.triangle"
     }
 
-    let meeting = Meeting()
+    let meeting = Meeting(
+        localRoot: URL.applicationSupportDirectory.appending(
+            path: (Bundle.main.bundleIdentifier ?? "Diktat") + "/MeetingAudio"))
+    private var meetingEngine: MeetingEngine? {
+        guard ready else { return nil }
+        switch mode {
+        case .openAI: return .openAI(key: key, words: words)
+        case .nano: return .local(folder: nano.folder)
+        }
+    }
+
     func startMeeting() {
-        guard !recording, !busy, pending == nil else { return }
+        guard !recording, !busy, pending == nil, let engine = meetingEngine else { return }
         history.stop()
         suggestion.hide()
-        meeting.start(key: key, words: words)
+        meeting.start(engine: engine)
     }
-    func retryMeeting() { meeting.retry(key: key, words: words) }
+    func retryMeeting() {
+        if let engine = meetingEngine { meeting.retry(engine: engine) }
+    }
     func recoverMeeting(_ url: URL) {
-        guard !recording, !busy, pending == nil else { return }
-        meeting.recover(url, key: key, words: words)
+        guard !recording, !busy, pending == nil, let engine = meetingEngine else { return }
+        history.stop()
+        suggestion.hide()
+        meeting.recover(url, engine: engine)
     }
     private var key = ""
     private let recorder = Recorder()
@@ -115,8 +146,9 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     private lazy var hotkey: Hotkey = Hotkey(
         start: { [weak self] in
             guard let self else { return }
-            guard self.hasKey, self.microphone, self.access else {
+            guard self.ready, self.microphone, self.access else {
                 self.hotkey.reset()
+                if !self.ready && !self.mode.usesCloud { self.showSettings() }
                 return
             }
             self.start()
@@ -125,18 +157,27 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         cancel: { [weak self] in self?.escape() },
         preserve: { [weak self] in self?.stop(upload: false) })
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    private func loadKey() {
         do {
             key = try Keychain.read()
             hasKey = !key.isEmpty
         } catch { self.error = error.localizedDescription }
+    }
+
+    private var readiness: AnyCancellable?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        readiness = nano.$ready.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+        if mode.usesCloud { loadKey() }
         configureDetection()
         hotkey.openMeeting = { [weak self] in
             guard let self else { return }
             self.meeting.show(self)
         }
         refresh()
-        if !hasKey || !microphone || !access || !listening || !error.isEmpty { showSettings() }
+        if !ready || !microphone || !access || !listening || !error.isEmpty { showSettings() }
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(sleeping),
             name: NSWorkspace.willSleepNotification, object: nil)
@@ -188,7 +229,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         login = SMAppService.mainApp.status == .enabled
     }
 
-    func showSettings(_ destination: Tab = .settings) {
+    func showSettings(_ destination: Tab = .dictation) {
         refresh()
         if destination == .meetings {
             suggestion.hide()
@@ -200,7 +241,9 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 contentViewController: NSHostingController(
                     rootView: Preferences(app: self).environment(\.locale, Locale(identifier: "en"))))
             w.title = "Diktat"
-            w.styleMask = [.titled, .closable, .miniaturizable]
+            w.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            w.setContentSize(NSSize(width: 600, height: 680))
+            w.setFrameAutosaveName("DiktatMain")
             w.isReleasedWhenClosed = false
             w.center()
             window = w
@@ -240,7 +283,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
             return
         }
         refresh()
-        guard hasKey, microphone, access, listening else {
+        guard ready, microphone, access, listening else {
             hotkey.reset()
             showSettings()
             return
@@ -251,7 +294,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         do {
             let id = UUID()
             sessionID = id
-            if liveEnabled {
+            if mode.streams(live: liveEnabled) {
                 live = Live(key: key, keywords: words) { [weak self] text in
                     await self?.preview(text, for: id)
                 }
@@ -335,7 +378,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func retry() {
-        guard hasKey, !busy, pending != nil else { return }
+        guard ready, !busy, pending != nil else { return }
         target = nil
         submit()
     }
@@ -345,12 +388,15 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
         busy = true
         error = ""
         overlay.processing(minimal: minimalMode)
+        let localFolder = mode.usesCloud ? nil : nano.folder
         let stream = live
         live = nil
         request = Task {
             do {
                 let text: String
-                if let stream, let final = try? await stream.finish() {
+                if let localFolder {
+                    text = try await LocalSpeech().transcribe(data, model: localFolder)
+                } else if let stream, let final = try? await stream.finish() {
                     text = final
                 } else {
                     try Task.checkCancellation()

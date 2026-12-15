@@ -8,7 +8,7 @@ struct HistoryMenu: View {
         Button("Copy Last Dictation") {
             if let text = history.lastText { Insertion.copy(text) }
         }.disabled(history.lastText == nil)
-        if history.enabled { Button("History…", action: open) }
+        if history.enabled { Button("Dictation History…", action: open) }
     }
 }
 
@@ -30,8 +30,8 @@ struct HistoryView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("History").font(.title2.bold())
-                    Text("Save the last 20 dictations with audio in local storage.")
+                    Text("History").font(.headline)
+                    Text("Keep the last 20 dictations with audio on this Mac.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -74,7 +74,7 @@ struct HistoryView: View {
                 list
             }
         }
-        .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .alert(
             "Delete this dictation?",
             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),

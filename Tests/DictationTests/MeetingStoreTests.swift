@@ -12,7 +12,7 @@ struct MeetingStoreTests {
         let store = MeetingStore(folder: root)
         #expect(try store.unfinished().isEmpty)
         let date = Date()
-        let dir = try store.create(title: " Team / Sync\n Q&A ", source: "Meet", date: date)
+        let dir = try store.create(title: " Team / Sync\n Q&A ", source: "Meet", date: date, mode: .openAI)
         try store.saveAudio(in: dir, index: 3601, track: "remote", data: Data(count: 48_045))
         try store.saveAudio(in: dir, index: 7, track: "remote", data: Data(count: 125))
         try store.saveAudio(in: dir, index: 7, track: "local", data: Data(count: 125))
@@ -42,7 +42,7 @@ struct MeetingStoreTests {
         #expect(!files.fileExists(atPath: dir.path))
         #expect(try restored.unfinished().isEmpty)
         #expect(output.lastPathComponent.hasSuffix("_Team-Sync-Q-A.md"))
-        let next = try restored.create(title: "Team / Sync Q&A", source: "Meet", date: date)
+        let next = try restored.create(title: "Team / Sync Q&A", source: "Meet", date: date, mode: .openAI)
         let other = try restored.export(in: next, duration: -1)
         #expect(other != output)
         #expect(try String(contentsOf: output, encoding: .utf8) == text)
@@ -52,7 +52,7 @@ struct MeetingStoreTests {
     @Test func silentChunkDoesNotCreateAnEmptyTurnOrDeleteUnrelatedFiles() throws {
         defer { try? files.removeItem(at: root) }
         let store = MeetingStore(folder: root)
-        let dir = try store.create(title: "", source: "Meet", date: Date())
+        let dir = try store.create(title: "", source: "Meet", date: Date(), mode: .openAI)
         let unrelated = dir.appending(path: "notes.md")
         try Data([1]).write(to: unrelated)
         try store.saveAudio(in: dir, index: 0, track: "remote", data: MeetingAudio.wav(Data(count: 48_000)))
@@ -68,10 +68,40 @@ struct MeetingStoreTests {
         #expect(try store.unfinished().isEmpty)
     }
 
+    @Test func retiredFullModelCanOnlyRecoverLocally() throws {
+        defer { try? files.removeItem(at: root) }
+        let store = MeetingStore(
+            folder: root.appending(path: "Exports"), localRoot: root.appending(path: "Local"))
+        let dir = try store.create(title: "Private", source: "Meet", date: Date(), mode: .nano)
+        let manifest = dir.appending(path: "meeting.json")
+        try Data(#"{"title":"Private","source":"Meet","date":0,"mode":"full"}"#.utf8).write(to: manifest)
+        #expect(try store.mode(in: dir) == .nano)
+        #expect(try store.unfinished().count == 1)
+        try Data(#"{"title":"Private","source":"Meet","date":0,"mode":"unknown"}"#.utf8).write(to: manifest)
+        #expect(throws: DecodingError.self) { try store.mode(in: dir) }
+    }
+
+    @Test func onlyCloudRecordingsCanUseLegacyManifests() throws {
+        defer { try? files.removeItem(at: root) }
+        let privateRoot = root.appending(path: "MeetingAudio")
+        let store = MeetingStore(folder: root.appending(path: "Exports"), localRoot: privateRoot)
+        let cloud = try store.create(title: "Old", source: "Meet", date: Date(), mode: .openAI)
+        let local = try store.create(title: "Private", source: "Meet", date: Date(), mode: .nano)
+        #expect(local.deletingLastPathComponent().path == privateRoot.path)
+        #expect(try local.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        #expect(try store.mode(in: local) == .nano)
+        let legacy = Data(#"{"title":"Old","source":"Meet","date":0}"#.utf8)
+        try legacy.write(to: cloud.appending(path: "meeting.json"))
+        try legacy.write(to: local.appending(path: "meeting.json"))
+        #expect(try store.mode(in: cloud) == .openAI)
+        #expect(throws: (any Error).self) { try store.mode(in: local) }
+        #expect(try store.unfinished().map(\.standardizedFileURL.path) == [cloud.standardizedFileURL.path])
+    }
+
     @Test func rejectUnsafePathsAndDuplicateAudio() throws {
         defer { try? files.removeItem(at: root) }
         let store = MeetingStore(folder: root)
-        let dir = try store.create(title: "../secret", source: "Meet", date: Date())
+        let dir = try store.create(title: "../secret", source: "Meet", date: Date(), mode: .openAI)
         #expect(throws: (any Error).self) {
             try store.saveAudio(in: dir, index: 1, track: "../other", data: Data())
         }

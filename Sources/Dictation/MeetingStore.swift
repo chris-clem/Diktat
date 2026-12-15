@@ -11,39 +11,73 @@ struct MeetingChunk: Sendable {
 
 struct MeetingStore: Sendable {
     let folder: URL
+    private let localRoot: URL
+
+    init(folder: URL, localRoot: URL? = nil) {
+        self.folder = folder
+        self.localRoot = localRoot ?? folder
+    }
+
     private var files: FileManager { .default }
     private let prefix = ".diktat-"
+    // A cloud-only version of Diktat must never discover local recordings as legacy uploads.
+    private let localPrefix = ".diktat-local-"
     private let manifest = "meeting.json"
 
     private struct Meeting: Codable {
         let title: String
         let source: String
         let date: Date
+        let mode: DictationMode?  // Pre-1.7 manifests used OpenAI exclusively.
     }
 
     private static func singleLine(_ value: String) -> String {
         value.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
-    func create(title: String, source: String, date: Date) throws -> URL {
+    private func ensureFolder(_ url: URL) throws {
+        if !files.fileExists(atPath: url.path) {
+            try files.createDirectory(
+                at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        }
+    }
+
+    func create(title: String, source: String, date: Date, mode: DictationMode) throws -> URL {
         let name = Self.singleLine(title)
         let meeting = Meeting(
-            title: name.isEmpty ? "Meeting" : name, source: Self.singleLine(source), date: date)
-        let directory = folder.appending(path: prefix + UUID().uuidString, directoryHint: .isDirectory)
-        if !files.fileExists(atPath: folder.path) {
-            try files.createDirectory(
-                at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            title: name.isEmpty ? "Meeting" : name, source: Self.singleLine(source), date: date, mode: mode)
+        let root = mode.usesCloud ? folder : localRoot
+        let marker = mode.usesCloud ? prefix : localPrefix
+        var directory = root.appending(path: marker + UUID().uuidString, directoryHint: .isDirectory)
+        try ensureFolder(root)
+        if !mode.usesCloud,
+            try files.attributesOfItem(atPath: root.path)[.type] as? FileAttributeType != .typeDirectory
+        {
+            throw CocoaError(.fileWriteInvalidFileName)
         }
         try files.createDirectory(
             at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        try JSONEncoder().encode(meeting).write(to: directory.appending(path: manifest), options: .atomic)
+        do {
+            if !mode.usesCloud {
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try directory.setResourceValues(values)
+            }
+            try JSONEncoder().encode(meeting).write(to: directory.appending(path: manifest), options: .atomic)
+        } catch {
+            _ = rmdir(directory.path)
+            throw error
+        }
         return directory
     }
 
     private func check(_ directory: URL) throws {
         let name = directory.lastPathComponent
-        guard name.hasPrefix(prefix), UUID(uuidString: String(name.dropFirst(prefix.count))) != nil,
-            directory.deletingLastPathComponent().standardizedFileURL.path == folder.standardizedFileURL.path,
+        let local = name.hasPrefix(localPrefix)
+        let marker = local ? localPrefix : prefix
+        let root = local ? localRoot : folder
+        guard name.hasPrefix(marker), UUID(uuidString: String(name.dropFirst(marker.count))) != nil,
+            directory.deletingLastPathComponent().standardizedFileURL.path == root.standardizedFileURL.path,
             try files.attributesOfItem(atPath: directory.path)[.type] as? FileAttributeType == .typeDirectory,
             try regular(directory.appending(path: manifest))
         else {
@@ -58,26 +92,39 @@ struct MeetingStore: Sendable {
 
     private func metadata(in directory: URL) throws -> Meeting {
         try check(directory)
-        return try JSONDecoder().decode(
+        let meeting = try JSONDecoder().decode(
             Meeting.self, from: Data(contentsOf: directory.appending(path: manifest)))
+        guard directory.lastPathComponent.hasPrefix(localPrefix) == !(meeting.mode ?? .openAI).usesCloud
+        else { throw CocoaError(.fileReadCorruptFile) }
+        return meeting
     }
 
     func title(in directory: URL) throws -> String { try metadata(in: directory).title }
 
+    func date(in directory: URL) throws -> Date { try metadata(in: directory).date }
+
+    func mode(in directory: URL) throws -> DictationMode { try metadata(in: directory).mode ?? .openAI }
+
     func unfinished() throws -> [URL] {
-        guard files.fileExists(atPath: folder.path) else { return [] }
-        return try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-            .filter { $0.lastPathComponent.hasPrefix(prefix) }
-            .compactMap { directory in (try? metadata(in: directory)).map { ($0.date, directory) } }
-            .sorted { $0.0 > $1.0 }.map { $0.1 }
+        var found: [(Date, URL)] = []
+        for root in Set([folder, localRoot]) where files.fileExists(atPath: root.path) {
+            for directory in try files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+            where directory.lastPathComponent.hasPrefix(prefix) {
+                if let date = try? date(in: directory) { found.append((date, directory)) }
+            }
+        }
+        return found.sorted { $0.0 > $1.0 }.map { $0.1 }
     }
 
     // Publish only complete files. RENAME_EXCL protects existing recordings and user-edited exports.
     private func publish(_ data: Data, in directory: URL, to destination: URL) throws {
-        let staging = directory.appending(path: UUID().uuidString)
-        try data.write(to: staging, options: .withoutOverwriting)
+        let staging = directory.appending(path: "." + UUID().uuidString)
+        let fd = open(staging.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { try? files.removeItem(at: staging) }
-        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staging.path)
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try file.write(contentsOf: data)
+        try file.close()
         guard renamex_np(staging.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
@@ -188,12 +235,14 @@ struct MeetingStore: Sendable {
         date.dateFormat = "yyyy-MM-dd_HHmmss"
         let filename = date.string(from: meeting.date) + "_" + (slug.isEmpty ? "Meeting" : String(slug))
         let data = Data(lines.joined(separator: "\n").utf8)
+        // The user-selected export folder may live on a different volume from the WAVs.
+        try ensureFolder(folder)
         var suffix = 1
         while true {
             let name = suffix == 1 ? filename : "\(filename)-\(suffix)"
             let destination = folder.appending(path: name + ".md")
             do {
-                try publish(data, in: directory, to: destination)
+                try publish(data, in: folder, to: destination)
             } catch let error as POSIXError where error.code == .EEXIST {
                 suffix += 1
                 continue

@@ -42,15 +42,13 @@ struct MeetingView: View {
     @ObservedObject var app: Controller
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: "person.2.fill").font(.title2)
-                Text(
-                    meeting.active
-                        ? "Meeting · " + (meeting.seconds < 0 ? "Recovering" : meeting.clock)
-                        : "Record Meeting"
-                )
-                .font(.title2.bold()).monospacedDigit()
-                Spacer()
+            if meeting.active {
+                HStack {
+                    Label(meeting.seconds < 0 ? "Recovering" : meeting.clock, systemImage: "waveform")
+                        .font(.title2.bold()).monospacedDigit()
+                    Spacer()
+                    Text(app.mode.title).foregroundStyle(.secondary)
+                }
             }
             if !meeting.problem.isEmpty {
                 Text(meeting.problem).foregroundStyle(.red).textSelection(.enabled)
@@ -91,7 +89,7 @@ struct MeetingView: View {
                         }
                         Spacer()
                         if !meeting.problem.isEmpty {
-                            Button("Try Again") { app.retryMeeting() }.disabled(!app.hasKey)
+                            Button("Try Again") { app.retryMeeting() }.disabled(!app.ready)
                         }
                         if meeting.phase != .failed {
                             Button("End Meeting") { meeting.finish() }.buttonStyle(.borderedProminent)
@@ -99,7 +97,7 @@ struct MeetingView: View {
                     }
                 }
             }
-        }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .onAppear { meeting.prepare() }
     }
 
@@ -148,55 +146,148 @@ struct MeetingView: View {
 
     private var setup: some View {
         Group {
-            if let result = meeting.result {
-                Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([result])
-                } label: {
-                    Label(result.lastPathComponent, systemImage: "doc.text")
-                }.buttonStyle(.link)
-            }
-            TextField("Meeting title (optional)", text: $meeting.title).textFieldStyle(.roundedBorder)
-            Picker("Audio source", selection: $meeting.source) {
-                Text("Choose an app").tag(nil as NSRunningApplication?)
-                ForEach(meeting.apps, id: \.processIdentifier) { source in
-                    Text(source.localizedName ?? "App").tag(Optional(source))
-                }
-            }
-            .onChange(of: meeting.source) { meeting.consent = false }
-            Text(
-                "For Google Meet, choose your browser. Other tabs may be recorded. Muting yourself in the meeting won’t mute your mic in Diktat."
-            ).foregroundStyle(.secondary)
-            Divider()
-            HStack {
-                Button {
-                    meeting.openFolder()
-                } label: {
-                    Label(meeting.folder.lastPathComponent, systemImage: "folder")
-                }.buttonStyle(.link).help(meeting.folder.path)
-                Spacer()
-                Button("Change Folder…") { meeting.chooseFolder() }
-            }
-            if !meeting.unfinished.isEmpty {
-                Menu("Recover Unfinished Meetings") {
-                    ForEach(meeting.unfinished, id: \.self) { url in
-                        Button((try? meeting.store.title(in: url)) ?? "Meeting") { app.recoverMeeting(url) }
+            GroupBox {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        TextField("Meeting title (optional)", text: $meeting.title).textFieldStyle(
+                            .roundedBorder)
+                        Picker("Audio source", selection: $meeting.source) {
+                            Text("Choose an app").tag(nil as NSRunningApplication?)
+                            ForEach(meeting.apps, id: \.processIdentifier) { source in
+                                Text(source.localizedName ?? "App").tag(Optional(source))
+                            }
+                        }.frame(maxWidth: 250).onChange(of: meeting.source) { meeting.consent = false }
                     }
-                }.disabled(!app.hasKey || app.recording || app.busy || app.pending != nil)
+                    Text(
+                        "For web calls, select your browser. Diktat records all its tabs and the system mic, even if you mute yourself in the call."
+                    )
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Divider()
+                    HStack {
+                        Toggle(
+                            app.mode.usesCloud
+                                ? "Everyone agreed to recording and OpenAI transcription"
+                                : "Everyone agreed to recording and local transcription",
+                            isOn: $meeting.consent
+                        )
+                        .toggleStyle(.checkbox)
+                        Spacer()
+                        Button("Start Recording") { app.startMeeting() }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(
+                                !meeting.consent || meeting.source == nil || !app.ready || !app.microphone
+                                    || app.recording || app.busy || app.pending != nil)
+                    }
+                }.padding(8)
             }
-            Text(
-                "OpenAI transcribes the audio. Diktat keeps only the transcript after export."
-            ).foregroundStyle(.secondary)
-            Toggle(
-                "Everyone agreed to recording and transcription.", isOn: $meeting.consent)
             HStack {
-                if !app.hasKey || !app.microphone { Button("Set Up Diktat…") { app.showSettings() } }
+                Text("Meeting reminders")
                 Spacer()
-                Button("Start Recording") { app.startMeeting() }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(
-                        !meeting.consent || meeting.source == nil || !app.hasKey || !app.microphone
-                            || app.recording || app.busy || app.pending != nil)
+                Toggle("Meeting reminders", isOn: $app.detectMeetings).labelsHidden().toggleStyle(.switch)
+                    .help("Suggest recording when a meeting app uses the microphone.")
+            }
+            Divider()
+            MeetingHistoryView(meeting: meeting, app: app)
+        }
+    }
+}
+
+private struct MeetingHistoryView: View {
+    @ObservedObject var meeting: Meeting
+    @ObservedObject var app: Controller
+    @State private var exports: [MeetingExport] = []
+    @State private var issue = false
+    @State private var recovering: URL?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("History").font(.headline)
+                Spacer()
+                Button("Show Folder") { meeting.openFolder() }.help(meeting.folder.path)
+                Button("Change Folder…") { meeting.chooseFolder() }.help("Change transcript folder")
+            }
+            if issue { Text("Couldn’t read the transcript folder.").foregroundStyle(.red) }
+            if exports.isEmpty && meeting.unfinished.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "doc.text").font(.largeTitle).foregroundStyle(.secondary)
+                    Text("No transcripts yet").font(.headline)
+                    Text("Completed meetings appear here as Markdown files.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    ForEach(meeting.unfinished, id: \.self) { url in
+                        unfinished(url)
+                    }
+                    ForEach(exports) { item in
+                        HStack(spacing: 12) {
+                            Image(systemName: "doc.text").foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(verbatim: item.title).lineLimit(1)
+                                Text(
+                                    "\(item.date.formatted(.dateTime.month().day().year().hour().minute().locale(Locale(identifier: "en")))) · \(item.duration) · \(item.source)"
+                                )
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer()
+                            Button("Open") { NSWorkspace.shared.open(item.url) }
+                            Button {
+                                NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                            } label: {
+                                Label("Show in Finder", systemImage: "folder").labelStyle(.iconOnly)
+                            }.help("Show in Finder")
+                        }.buttonStyle(.borderless).padding(.vertical, 5)
+                    }
+                }.listStyle(.inset).clipShape(RoundedRectangle(cornerRadius: 10))
             }
         }
+        .task(id: meeting.folder) { await reload() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) {
+            _ in
+            Task { await reload() }
+        }
+        .alert(
+            "Send remaining audio to OpenAI?",
+            isPresented: Binding(get: { recovering != nil }, set: { if !$0 { recovering = nil } }),
+            presenting: recovering
+        ) { url in
+            Button("Transcribe with OpenAI") { app.recoverMeeting(url) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Only continue if everyone agreed to cloud transcription.")
+        }
+    }
+
+    private func reload() async {
+        let store = meeting.store
+        let result = await Task.detached { try? store.recent() }.value
+        guard !Task.isCancelled, store.folder == meeting.folder else { return }
+        exports = result ?? []
+        issue = result == nil
+    }
+
+    private func unfinished(_ url: URL) -> some View {
+        let mode = try? meeting.store.mode(in: url)
+        let date = try? meeting.store.date(in: url)
+        return HStack {
+            Image(systemName: "clock.arrow.circlepath").foregroundStyle(.orange)
+            VStack(alignment: .leading) {
+                Text(verbatim: (try? meeting.store.title(in: url)) ?? "Meeting").lineLimit(1)
+                Text(
+                    "Unfinished · \(mode?.title ?? "Unknown model") · \(date?.formatted(.dateTime.month().day().hour().minute().locale(Locale(identifier: "en"))) ?? "")"
+                ).font(.caption).foregroundStyle(
+                    .secondary)
+            }
+            Spacer()
+            if mode != app.mode {
+                Text("Select \(mode?.title ?? "original model") above").font(.callout).foregroundStyle(
+                    .secondary)
+            } else {
+                Button("Recover") {
+                    if app.mode.usesCloud { recovering = url } else { app.recoverMeeting(url) }
+                }.disabled(!app.ready || app.modeLocked)
+            }
+        }.padding(.vertical, 4)
     }
 }
