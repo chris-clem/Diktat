@@ -41,8 +41,19 @@ enum Microphone {
         ] + other.map { Option(id: "device:" + $0.0, name: $0.1, deviceID: $0.0) }
     }
 
+    // Keep the preferred device ID so reconnecting restores it on the next dictation.
+    static func resolvedOption(_ preference: String?, options: [Option]) -> Option? {
+        let id = preference ?? builtIn
+        if let match = options.first(where: { $0.id == id }) { return match }
+        guard id.hasPrefix("device:"),
+            let fallback = options.first(where: { $0.id == builtIn }),
+            let deviceID = fallback.deviceID
+        else { return nil }
+        return Option(id: id, name: "\(fallback.name) (fallback)", deviceID: deviceID)
+    }
+
     static func selectedID(_ preference: String?, options: [Option]) throws -> String {
-        guard let id = options.first(where: { $0.id == (preference ?? builtIn) })?.deviceID else {
+        guard let id = resolvedOption(preference, options: options)?.deviceID else {
             throw DictationError(
                 "The selected microphone is unavailable. Reconnect it or choose another one.")
         }

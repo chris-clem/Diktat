@@ -68,6 +68,18 @@ struct Preferences: View {
                         }.help(
                             "Stream audio to OpenAI during dictation. Turn off Minimal mode to see live text."
                         )
+                        if app.mode.usesCloud {
+                            Divider()
+                            HStack {
+                                Label("Custom vocabulary", systemImage: "book")
+                                TextField(
+                                    "Custom vocabulary", text: $app.keywords,
+                                    prompt: Text("Names and terms, separated by commas")
+                                )
+                                .labelsHidden().textFieldStyle(.roundedBorder).disabled(
+                                    app.recording || app.busy)
+                            }
+                        }
                     }.labelStyle(.titleAndIcon).padding(8)
                 }
                 HistoryView(history: app.history, meeting: app.meeting, recording: app.recording)
@@ -161,16 +173,7 @@ private struct Transcription: View {
                 }
             }
             if app.mode.usesCloud {
-                HStack {
-                    Text("Custom vocabulary")
-                    TextField(
-                        "Custom vocabulary", text: $app.keywords,
-                        prompt: Text("Names and terms, separated by commas")
-                    )
-                    .labelsHidden().textFieldStyle(.roundedBorder).disabled(
-                        meeting.active || app.recording || app.busy)
-                }
-                Text("Audio and vocabulary go to OpenAI for dictation and meetings.")
+                Text("OpenAI receives audio for both features and custom vocabulary only for dictation.")
                     .font(.callout).foregroundStyle(.secondary)
             } else if let issue = nano.issue {
                 Text(issue).foregroundStyle(.red)
@@ -251,7 +254,8 @@ private struct MicrophonePicker: View {
                 Text(option.name).tag(option.id)
             }
             if !options.contains(where: { $0.id == selection }) {
-                Text("Disconnected").tag(selection)
+                Text(Microphone.resolvedOption(selection, options: options)?.name ?? "Unavailable").tag(
+                    selection)
             }
         }
         .onAppear { options = Microphone.options() }

@@ -32,9 +32,9 @@ Run this block in Bash or Zsh. If /Applications is read-only for your account, t
 
   tmp=$(mktemp -d)
   mount="$tmp/volume"
-  dmg=Diktat-1.8.0-arm64.dmg
-  sha256=cda1c4eb679b2c75976c1a5d8685ce41b3d78afdb1314a54eb5a66cc0fcfd5c4
-  url=https://github.com/chris-clem/Diktat/releases/download/v1.8.0
+  dmg=Diktat-1.8.1-arm64.dmg
+  sha256=f0dd3811cf69d9605c92ead7e9ec5709ae03ee4e52f71754dea75f5f0a6b3133
+  url=https://github.com/chris-clem/Diktat/releases/download/v1.8.1
   trap 'rm -f "$tmp/$dmg"; rmdir "$tmp"' EXIT
   curl -fsSL "$url/$dmg" -o "$tmp/$dmg"
   (cd "$tmp" && printf '%s  %s\n' "$sha256" "$dmg" | shasum -a 256 -c -)
@@ -45,7 +45,7 @@ Run this block in Bash or Zsh. If /Applications is read-only for your account, t
     plist="$1/Contents/Info.plist"
     codesign --verify --deep --strict "$1"
     [ "$(plutil -extract CFBundleIdentifier raw -o - "$plist")" = io.github.chris-clem.Diktat ]
-    [ "$(plutil -extract CFBundleShortVersionString raw -o - "$plist")" = 1.8.0 ]
+    [ "$(plutil -extract CFBundleShortVersionString raw -o - "$plist")" = 1.8.1 ]
     executable=$(plutil -extract CFBundleExecutable raw -o - "$plist")
     test -x "$1/Contents/MacOS/$executable"
     test -x "$1/Contents/Helpers/LocalSpeech"
@@ -62,7 +62,7 @@ Run this block in Bash or Zsh. If /Applications is read-only for your account, t
     test ! -e "$stage/Diktat.app"
   )
   verify_app "$app"
-  echo "Verified Diktat 1.8.0 at $app"
+  echo "Verified Diktat 1.8.1 at $app"
 )
 ```
 

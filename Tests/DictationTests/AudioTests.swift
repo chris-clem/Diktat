@@ -4,12 +4,12 @@ import XCTest
 @testable import Dictation
 
 final class AudioTests: XCTestCase {
-    let client = Transcriber()
+    let client = Transcriber(format: .dictation(keywords: []))
 
     func testFileUploadPreservesBinaryDataAndUsesRepeatedArrayFields() throws {
         let audio = Data([0, 0xFF, 0x0D, 0x0A, 42])
-        let request = try client.makeRequest(
-            audio: audio, key: " test-token\n", keywords: [" T3 Code ", "", "Kürzel"]
+        let request = try Transcriber(format: .dictation(keywords: [" T3 Code ", "", "Kürzel"])).makeRequest(
+            audio: audio, key: " test-token\n"
         )
         XCTAssertEqual(request.url?.absoluteString, "https://api.openai.com/v1/audio/transcriptions")
         XCTAssertEqual(request.httpMethod, "POST")
@@ -34,12 +34,13 @@ final class AudioTests: XCTestCase {
     func testInvalidInputBlockedBeforeUpload() {
         let audio = Data([1])
         for word in ["a<b", "a>b", "a\rb", "a\nb"] {
-            XCTAssertThrowsError(try client.makeRequest(audio: audio, key: "token", keywords: [word]))
+            XCTAssertThrowsError(
+                try Transcriber(format: .dictation(keywords: [word])).makeRequest(audio: audio, key: "token"))
         }
-        XCTAssertThrowsError(try client.makeRequest(audio: Data(), key: "token", keywords: []))
-        XCTAssertThrowsError(try client.makeRequest(audio: audio, key: " ", keywords: []))
-        XCTAssertThrowsError(try client.makeRequest(audio: audio, key: "a\r\nb", keywords: []))
-        XCTAssertThrowsError(try client.makeRequest(audio: Data(count: 25_000_001), key: "t", keywords: []))
+        XCTAssertThrowsError(try client.makeRequest(audio: Data(), key: "token"))
+        XCTAssertThrowsError(try client.makeRequest(audio: audio, key: " "))
+        XCTAssertThrowsError(try client.makeRequest(audio: audio, key: "a\r\nb"))
+        XCTAssertThrowsError(try client.makeRequest(audio: Data(count: 25_000_001), key: "t"))
     }
 
     func testDecodingPreservesInternalLineBreaks() throws {

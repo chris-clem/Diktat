@@ -36,12 +36,13 @@ final class Recorder {
 }
 
 struct Transcriber {
-    enum Format {
-        case dictation, meeting
+    enum Format: Equatable {
+        case dictation(keywords: [String])
+        case meeting
         var filename: String { self == .meeting ? "meeting.wav" : "dictation.m4a" }
         var mime: String { self == .meeting ? "audio/wav" : "audio/mp4" }
     }
-    var format: Format = .dictation
+    let format: Format
 
     // Don't forward an audio upload or credentials to a redirect target.
     private final class NoRedirect: NSObject, URLSessionTaskDelegate {
@@ -56,8 +57,8 @@ struct Transcriber {
 
     private static let session = URLSession(configuration: .ephemeral)
 
-    func transcribe(audio: Data, key: String, keywords: [String]) async throws -> String {
-        let request = try makeRequest(audio: audio, key: key, keywords: keywords)
+    func transcribe(audio: Data, key: String) async throws -> String {
+        let request = try makeRequest(audio: audio, key: key)
         let result: (Data, URLResponse)
         do {
             result = try await Self.session.data(for: request, delegate: NoRedirect())
@@ -73,7 +74,7 @@ struct Transcriber {
         return try transcript(from: result.0, status: response.statusCode)
     }
 
-    func makeRequest(audio: Data, key: String, keywords: [String]) throws -> URLRequest {
+    func makeRequest(audio: Data, key: String) throws -> URLRequest {
         let token = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty, !token.contains(where: \.isWhitespace) else {
             throw DictationError("Enter a valid OpenAI API key.")
@@ -92,14 +93,16 @@ struct Transcriber {
         field("model", "gpt-transcribe")
         field("languages[]", "de")
         field("languages[]", "en")
-        for raw in keywords {
-            let word = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !word.isEmpty else { continue }
-            guard word.rangeOfCharacter(from: CharacterSet(charactersIn: "<>\r\n")) == nil else {
-                throw DictationError(
-                    "Keywords can’t contain line breaks or angle brackets.")
+        if case .dictation(let keywords) = format {
+            for raw in keywords {
+                let word = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !word.isEmpty else { continue }
+                guard word.rangeOfCharacter(from: CharacterSet(charactersIn: "<>\r\n")) == nil else {
+                    throw DictationError(
+                        "Keywords can’t contain line breaks or angle brackets.")
+                }
+                field("keywords[]", word)
             }
-            field("keywords[]", word)
         }
         body.append(
             Data(
@@ -131,7 +134,7 @@ struct Transcriber {
         case 429:
             throw DictationError("OpenAI usage limit reached. Try again later or check your balance.")
         case 400, 413:
-            throw DictationError("OpenAI rejected the request. Check the recording and keywords.")
+            throw DictationError("OpenAI rejected the request. Check the recording and try again.")
         default:
             throw DictationError("Transcription failed (HTTP \(status)). Try again.")
         }

@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 
 enum MeetingEngine {
-    case openAI(key: String, words: [String])
+    case openAI(key: String)
     case local(folder: URL)
 
     var mode: DictationMode {
@@ -14,15 +14,15 @@ enum MeetingEngine {
 
     var isValid: Bool {
         switch self {
-        case .openAI(let key, _): !key.isEmpty
+        case .openAI(let key): !key.isEmpty
         case .local: true
         }
     }
 
     func transcribe(_ data: Data) async throws -> String {
         switch self {
-        case .openAI(let key, let words):
-            try await Transcriber(format: .meeting).transcribe(audio: data, key: key, keywords: words)
+        case .openAI(let key):
+            try await Transcriber(format: .meeting).transcribe(audio: data, key: key)
         case .local(let folder):
             try await LocalSpeech().transcribe(data, model: folder, meeting: true)
         }

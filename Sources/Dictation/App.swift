@@ -116,7 +116,7 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     private var meetingEngine: MeetingEngine? {
         guard ready else { return nil }
         switch mode {
-        case .openAI: return .openAI(key: key, words: words)
+        case .openAI: return .openAI(key: key)
         case .nano: return .local(folder: nano.folder)
         }
     }
@@ -401,7 +401,8 @@ final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
                 } else {
                     try Task.checkCancellation()
                     if stream != nil { overlay.processing(minimal: minimalMode, fallback: true) }
-                    text = try await Transcriber().transcribe(audio: data, key: key, keywords: words)
+                    text = try await Transcriber(format: .dictation(keywords: words)).transcribe(
+                        audio: data, key: key)
                 }
                 guard !Task.isCancelled else { return }
                 pending = nil

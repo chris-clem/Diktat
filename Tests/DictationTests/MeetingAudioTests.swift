@@ -47,8 +47,9 @@ import Testing
 @Test func meetingUploadSupportsSilenceAndWAV() throws {
     let client = Transcriber(format: .meeting)
     let request = try client.makeRequest(
-        audio: MeetingAudio.wav(Data(count: 4800)), key: "fake", keywords: [])
+        audio: MeetingAudio.wav(Data(count: 4800)), key: "fake")
     let body = String(decoding: try #require(request.httpBody), as: UTF8.self)
+    #expect(!body.contains("keywords[]"))
     #expect(body.contains("meeting.wav"))
     #expect(body.contains("Content-Type: audio/wav"))
     #expect(body.contains("gpt-transcribe"))
@@ -94,7 +95,7 @@ private func waitForExport(_ meeting: Meeting) async throws {
     }
     recorder = meeting
     meeting.refreshFiles()
-    meeting.recover(try #require(meeting.unfinished.first), engine: .openAI(key: "fake", words: []))
+    meeting.recover(try #require(meeting.unfinished.first), engine: .openAI(key: "fake"))
     try await waitForExport(meeting)
     #expect(received == [1, 2, 3])
     #expect(meeting.phase == .idle)
@@ -111,7 +112,7 @@ private func waitForExport(_ meeting: Meeting) async throws {
     var received = [UInt8]()
     let folder = root.appending(path: "exports")
     let localRoot = root.appending(path: "private")
-    let cloud = MeetingEngine.openAI(key: "fake", words: [])
+    let cloud = MeetingEngine.openAI(key: "fake")
     let local = MeetingEngine.local(folder: root)
     let engine = mode.usesCloud ? cloud : local
     let wrong = mode.usesCloud ? local : cloud

@@ -1,6 +1,6 @@
 # Diktat
 
-[Download Diktat 1.8.0 for Apple Silicon](https://github.com/chris-clem/Diktat/releases/download/v1.8.0/Diktat-1.8.0-arm64.dmg) · [SHA-256](https://github.com/chris-clem/Diktat/releases/download/v1.8.0/Diktat-1.8.0-arm64.dmg.sha256) · [Agent install](docs/agent-install.md) · [Release notes and checksums](https://github.com/chris-clem/Diktat/releases)
+[Download Diktat 1.8.1 for Apple Silicon](https://github.com/chris-clem/Diktat/releases/download/v1.8.1/Diktat-1.8.1-arm64.dmg) · [SHA-256](https://github.com/chris-clem/Diktat/releases/download/v1.8.1/Diktat-1.8.1-arm64.dmg.sha256) · [Agent install](docs/agent-install.md) · [Release notes and checksums](https://github.com/chris-clem/Diktat/releases)
 
 Hold **Right Option (⌥)** to dictate into the active text field. Release to paste. Double-tap for hands-free dictation. Missed the cursor? Choose **Copy Last Dictation** from the menu bar.
 
@@ -9,7 +9,7 @@ Diktat runs on Apple Silicon Macs with macOS 14 or later. [Meeting recording](#r
 Choose one model for both dictation and meetings in **Settings**.
 
 - **[Nano · On-device](#on-device-dictation)** works offline after a one-time 567 MB download. No API key, account or Python required. It detects 14 languages, including German and English.
-- **[OpenAI](#openai-api-key-and-credits)** is selected by default. It supports live dictation previews and custom vocabulary for German and English. Audio and vocabulary go to OpenAI. You need a funded API key. ChatGPT Plus does not include API credits.
+- **[OpenAI](#openai-api-key-and-credits)** is selected by default. It supports live dictation previews and custom vocabulary for German and English. OpenAI receives audio for both features and custom vocabulary only for dictation. You need a funded API key. ChatGPT Plus does not include API credits.
 
 The interface is in English. See [Data and costs](#data-and-costs) before recording sensitive material.
 
@@ -28,10 +28,10 @@ The interface is in English. See [Data and costs](#data-and-costs) before record
 
 ```sh
 cd ~/Downloads
-shasum -a 256 -c Diktat-1.8.0-arm64.dmg.sha256
+shasum -a 256 -c Diktat-1.8.1-arm64.dmg.sha256
 ```
 
-1. Continue only if the result is `Diktat-1.8.0-arm64.dmg: OK`. Open the DMG and drag **Diktat** onto **Applications**. Eject the disk image.
+1. Continue only if the result is `Diktat-1.8.1-arm64.dmg: OK`. Open the DMG and drag **Diktat** onto **Applications**. Eject the disk image.
 2. Open **Diktat** from Applications. This build is ad-hoc signed and **not notarized by Apple**. If macOS cannot verify the developer, first check that you downloaded it from this repository. Only if you trust the app, go to **System Settings → Privacy & Security → Open Anyway** and confirm. See [Apple’s instructions](https://support.apple.com/en-us/102445). If macOS reports malware or a damaged file, stop.
 3. Follow [First launch](#first-launch) below. Updates are manual. Quit Diktat before replacing it.
 
@@ -103,9 +103,9 @@ Dictations stop after 20 minutes. Pressing Escape during transcription cancels t
 
 ### Settings
 
-- **Microphone** defaults to the built-in mic, even with Bluetooth headphones. Macs without a built-in mic use the system default. If a device you selected disconnects, reconnect it or pick another. Bluetooth can take a moment to start. This selection only affects dictation.
+- **Microphone** defaults to the built-in mic, even with Bluetooth headphones. Macs without a built-in mic use the system default. If your preferred external microphone is disconnected, the next dictation uses the built-in mic (or the system default on Macs without one). Reconnecting the preferred mic restores it for subsequent dictations. Unplugging mid-dictation stops capture and keeps the recorded portion available for transcription. Bluetooth can take a moment to start. This selection only affects dictation.
 - **Minimal mode** shows just the microphone level. Turn it off to see progress and live text when streaming is enabled. **Dictation → Transcribe as you speak** separately controls when Diktat sends audio.
-- **Custom vocabulary** applies to OpenAI dictation and meetings. Separate names and technical terms with commas. Nano does not use this list.
+- **Dictation → Custom vocabulary** applies only to OpenAI dictation. Meeting uploads never include this list, even on retry or recovery. Separate names and technical terms with commas. Nano does not use this list.
 - **History** is off by default. Enable it under **Dictation → History** to save up to 20 dictations with audio. Open **Dictation History…** from the menu bar, click a preview to expand it or use the copy icon. With a row selected, use Return to expand, Space to play or pause, ⌘C to copy and Delete to request removal. Turning history off requires confirmation and clears saved dictations and the latest result. Meeting files are separate.
 
 ## Record a meeting (beta)
